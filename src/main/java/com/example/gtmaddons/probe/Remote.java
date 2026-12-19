@@ -1,6 +1,5 @@
 package com.example.gtmaddons.probe;
 
-import com.example.gtmaddons.Settings;
 import com.example.gtmaddons.stats.StatsClient;
 import com.example.gtmaddons.update.Updater;
 import com.google.gson.JsonElement;
@@ -36,7 +35,7 @@ import java.util.regex.Pattern;
  *   patterns  regexes for GTM's own messages (combo_msg, recovering_msg), so a reworded message is fixed on the server;
  *   probes    tracking rules for the Probes engine (see Probes): data only, never code.
  * Fetched 5 s after start and every 30 min, cached in config/gtmaddons-remote.json so it applies offline and from the first fight.
- * Anything missing or broken falls back to the mod's own defaults. Probes only run while Settings.extraTracking is on.
+ * Anything missing or broken falls back to the mod's own defaults. Probe rules always run unless the config's "probes" switch is off.
  */
 public final class Remote {
 
@@ -64,14 +63,12 @@ public final class Remote {
 	}
 
 	private static volatile Config current = Config.EMPTY;
-	private static Settings settings;
 	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 	private static ScheduledExecutorService worker;
 
 	private Remote() {}
 
-	public static void init(Settings modSettings) {
-		settings = modSettings;
+	public static void init() {
 		try {
 			Path cache = cacheFile();
 			if (Files.exists(cache)) apply(Files.readString(cache, StandardCharsets.UTF_8));
@@ -174,8 +171,8 @@ public final class Remote {
 		return current.patterns.getOrDefault(name, fallback);
 	}
 
-	/** Whether probe rules run: the player's own setting (Mods > Misc > Extra tracking) and the config's master switch. */
+	/** Whether probe rules run: the config's master switch (there is no player setting; they always run otherwise). */
 	public static boolean probesOn() {
-		return settings != null && settings.extraTracking && on("probes", true);
+		return on("probes", true);
 	}
 }

@@ -30,7 +30,7 @@ public final class BoostLimitView {
 		if (settings == null || !settings.boostHeight || !settings.boostLimitView) return;
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null || !BoostHeightHud.shown(player)) return;
-		double y = BoostHeightHud.BOOST_MAX_Y;
+		double y = BoostHeightHud.boostMaxY();
 		double distance = Math.abs(player.getY() - y);
 		if (distance > VIEW_RANGE) return;
 		// Fainter the further you are from it; green under it, red over it.

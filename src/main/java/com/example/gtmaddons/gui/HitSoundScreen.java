@@ -58,7 +58,6 @@ public class HitSoundScreen extends ModScreen {
 	protected void init() {
 		int x = width / 2 - BUTTON_WIDTH / 2;
 		int y = top();
-		int third = (BUTTON_WIDTH - 2 * GAP) / 3;
 
 		addRenderableWidget(ThemedButton.create(onOff("Hit sound", settings.hitSound), b -> {
 			settings.hitSound = !settings.hitSound;
@@ -70,13 +69,14 @@ public class HitSoundScreen extends ModScreen {
 
 		// One tab per kind of hit; the open one is highlighted.
 		Kind[] kinds = Kind.values();
+		int tab = 62, tabs = width / 2 - (kinds.length * (tab + GAP) - GAP) / 2;
 		for (int i = 0; i < kinds.length; i++) {
 			Kind kind = kinds[i];
 			Component label = kind == selected ? Component.literal(kind.label).withStyle(ChatFormatting.YELLOW) : Component.literal(kind.label);
 			addRenderableWidget(ThemedButton.create(label, b -> {
 				selected = kind;
 				rebuildWidgets();
-			}).bounds(x + i * (third + GAP), y, third, 20).build());
+			}).bounds(tabs + i * (tab + GAP), y, tab, 20).build());
 		}
 		y += ROW;
 

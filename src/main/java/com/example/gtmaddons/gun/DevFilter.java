@@ -16,6 +16,8 @@ public enum DevFilter {
 	DAMAGE(Group.GENERAL, "Damage & health", "Damage events and who caused them, entity status events, and health changes after a shot"),
 	SOUNDS(Group.GENERAL, "Sounds", "Every sound the server plays, with its distance from you"),
 	TRACERS(Group.GENERAL, "Gun tracers", "Each run of particles shaped like a gun tracer: particle types and their settings, length, direction, speed and the likely shooter, to tell GTM's legacy and new tracers apart"),
+	GUN_ANIMATIONS(Group.GENERAL, "Gun animations", "How guns animate when you or players close by shoot, reload and aim: every model the held gun switches to and for how long, with the shots, ammo, sounds and cooldowns around it"),
+	VEHICLES(Group.GENERAL, "Vehicles", "GTM's vehicles: what they are built of, your seat, camera and hotbar, the HUD texts, speed, climb, angles and keys 4 times a second, and the sounds and particles they use; also other vehicles that come into view"),
 	PARTICLES(Group.GENERAL, "Particles", "Particle counts for each burst"),
 	TITLES(Group.GENERAL, "Titles", "Titles and subtitles (WASTED, headshot marker...)"),
 	MESSAGES(Group.GENERAL, "Chat & action bar", "Every chat and action-bar message, spelled out with fonts"),

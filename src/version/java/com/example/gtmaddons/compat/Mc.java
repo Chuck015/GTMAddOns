@@ -58,4 +58,9 @@ public final class Mc {
 	public static net.minecraft.world.phys.Vec3 motion(net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket packet) {
 		return packet.getMovement();
 	}
+
+	/** The world's main render target (its colour and depth). */
+	public static com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget(Minecraft client) {
+		return client.getMainRenderTarget();
+	}
 }

@@ -23,7 +23,7 @@ import net.minecraft.network.chat.Component;
  *   PVP   a row of tabs across the top, one section below at a time:
  *           Wing    cobweb transparency, boost angle, boost height limit (readout, limit view), swap timer, swap information (recording, its inventory
  *                   button, advanced swap info, auto playback), armor hotkey lock, better recipe book
- *           JP      better combo timers, better swing, jetpack sneak animation, better jetpack particles
+ *           JP      better combo timers (locked until fixed), better swing, jetpack sneak animation, better jetpack particles
  *           General hit sound, gun tracers (sizes: all, by category, by gun), combat timer
  *   QOL   sounds, inventory transparency, better near, dropped item names, dropped item size, Black Ops boots glint
  *   MISC  latency tester, GTMAddOns icon, fish cat, menu keybind, then dev mode, QA mode and admin mode
@@ -172,7 +172,9 @@ public class SettingsScreen extends ModScreen {
 				row(x, y, "Better recipe book", mod::isHideRecipeBookOn, mod::setHideRecipeBookOn, null);
 			}
 			case JP -> {
-				y = row(x, y, "Better combo timers", mod::isComboTimerOn, mod::setComboTimerOn, null);
+				// Locked until the timers are fixed for GTM's new combo times.
+				y = com.example.gtmaddons.ComboTracker.TIMERS_USABLE ? row(x, y, "Better combo timers", mod::isComboTimerOn, mod::setComboTimerOn, null)
+						: lockedRow(x, y, "Better combo timers", "Disabled");
 				y = row(x, y, "Better swing", mod::isBetterSwingOn, mod::setBetterSwingOn,
 						() -> open(new OptionsScreen(this, "Better swing")
 								.toggle("Always swing", () -> settings.betterSwingRestart, on -> save(() -> settings.betterSwingRestart = on))
@@ -192,12 +194,12 @@ public class SettingsScreen extends ModScreen {
 				}, () -> Mc.setScreen(minecraft, new HitSoundScreen(this, mod)));
 				y = row(x, y, "Gun tracers", () -> settings.gunTracers, on -> save(() -> settings.gunTracers = on),
 						() -> open(new OptionsScreen(this, "Gun tracers")
-								.sliderWithOff("All tracers", 0, 100, () -> settings.tracerSizeAll, v -> save(() -> settings.tracerSizeAll = v))
-								.link("By category", () -> open(new SizeListScreen(currentScreen(), "Tracers by category", com.example.gtmaddons.GunTracers.CATEGORIES,
-										settings.tracerSizeCategory, settings::save)))
-								.link("By gun", () -> open(new SizeListScreen(currentScreen(), "Tracers by gun", new java.util.ArrayList<>(com.example.gtmaddons.GunTracers.GUNS.keySet()),
-										settings.tracerSizeGun, settings::save)))
-								.note("Size = All x category x gun; 0% hides; everyone's shots, both kinds")));
+								.toggle("Size", () -> settings.tracerSizeOn, on -> save(() -> settings.tracerSizeOn = on), () -> open(tracerSizes()))
+								.toggle("Color", () -> settings.tracerColorOn, on -> save(() -> settings.tracerColorOn = on), () -> open(tracerColours()))
+								.toggle("Tracers", () -> settings.tracersShown, on -> save(() -> settings.tracersShown = on))));
+				String outlinesLocked = com.example.gtmaddons.PlayerOutlines.lockedReason();
+				y = outlinesLocked == null ? row(x, y, "Player outlines", () -> settings.playerOutlines, on -> save(() -> settings.playerOutlines = on), () -> open(playerOutlines()))
+						: lockedRow(x, y, "Player outlines", outlinesLocked);
 				row(x, y, "Combat timer", mod::isCombatTimerOn, mod::setCombatTimerOn,
 						() -> open(new OptionsScreen(this, "Combat timer")
 								.toggle("Sound when combat ends", () -> settings.combatTimerSound, on -> save(() -> settings.combatTimerSound = on))));
@@ -238,7 +240,6 @@ public class SettingsScreen extends ModScreen {
 		y = row(x, y, "GTMAddOns icon", mod::isModIconsOn, mod::setModIconsOn, null);
 		y = row(x, y, "Fish cat", mod::isFishHeadsOn, mod::setFishHeadsOn, null);
 		Settings settings = mod.settings();
-		y = row(x, y, "Extra tracking", () -> settings.extraTracking, on -> save(() -> settings.extraTracking = on), this::openExtraTracking);
 		y = row(x, y, "Menu keybind", () -> settings.menuKeyOn, on -> save(() -> settings.menuKeyOn = on),
 				() -> open(new KeyCaptureScreen(this, settings)));
 
@@ -252,15 +253,80 @@ public class SettingsScreen extends ModScreen {
 		return y - GAP;
 	}
 
-	/** What the remote config's tracking rules measure right now (Probes), one note each. */
-	private void openExtraTracking() {
-		OptionsScreen page = new OptionsScreen(this, "Extra tracking")
-				.note("Tracking rules sent by the GTMAddOns server: numbers per fight, uploaded with it")
-				.note("and shown in Raw info. Turn this off to run none of them.");
-		var rules = com.example.gtmaddons.probe.Probes.activeRules();
-		if (rules.isEmpty()) page.note("No rules right now.");
-		for (var rule : rules) page.note(rule.id + (rule.about.isEmpty() ? "" : ": " + rule.about));
-		open(page);
+	/** Gun tracers > Size: all tracers, by category and by gun. */
+	private Screen tracerSizes() {
+		Settings settings = mod.settings();
+		return new OptionsScreen(currentScreen(), "Tracer size")
+				.sliderWithOff("All tracers", 0, 100, () -> settings.tracerSizeAll, v -> save(() -> settings.tracerSizeAll = v))
+				.link("By category", () -> open(new SizeListScreen(currentScreen(), "Tracers by category", com.example.gtmaddons.GunTracers.CATEGORIES,
+						settings.tracerSizeCategory, settings::save)))
+				.link("By gun", () -> open(new SizeListScreen(currentScreen(), "Tracers by gun", new java.util.ArrayList<>(com.example.gtmaddons.GunTracers.GUNS.keySet()),
+						settings.tracerSizeGun, settings::save)))
+				.note("Size = All x category x gun; 0% hides; everyone's shots, both kinds");
+	}
+
+	/** Gun tracers > Color: your own shots, then one page per category with its own colour (off = GTM's colour). */
+	private Screen tracerColours() {
+		OptionsScreen page = new OptionsScreen(currentScreen(), "Tracer color");
+		page.link("Your shots", () -> open(ownTracerColour()));
+		for (String category : com.example.gtmaddons.GunTracers.CATEGORIES) {
+			page.link(category, () -> open(tracerColour(category)));
+		}
+		return page.note("Your shots: only yours. The rest: everyone's, by gun type");
+	}
+
+	private Screen tracerColour(String category) {
+		java.util.Map<String, Integer> colours = mod.settings().tracerColorCategory;
+		return colourPage(category + " tracer color", () -> colours.containsKey(category), () -> colours.getOrDefault(category, 0xFF3030), (on, rgb) -> {
+			if (on) colours.put(category, rgb);
+			else colours.remove(category);
+		}, "Everyone's shots; your own color (Your shots) beats it");
+	}
+
+	private Screen ownTracerColour() {
+		Settings settings = mod.settings();
+		return colourPage("Your tracer color", () -> settings.tracerOwnColorOn, () -> settings.tracerOwnColor, (on, rgb) -> {
+			settings.tracerOwnColorOn = on;
+			settings.tracerOwnColor = rgb;
+		}, "Only your shots, every gun; beats the gun type colors");
+	}
+
+	/** A tracer colour page: Own colour on / off and red, green, blue; set gets (on, 0xRRGGBB). */
+	private Screen colourPage(String title, java.util.function.BooleanSupplier isOn, java.util.function.IntSupplier rgb, java.util.function.BiConsumer<Boolean, Integer> set, String note) {
+		java.util.function.BiConsumer<Integer, Integer> part = (shift, v) -> save(() -> set.accept(true, (rgb.getAsInt() & ~(0xFF << shift)) | ((v & 0xFF) << shift)));
+		return new OptionsScreen(currentScreen(), title)
+				.toggle("Own color", isOn, on -> save(() -> set.accept(on, rgb.getAsInt())))
+				.slider("Red", 0, 255, () -> (rgb.getAsInt() >> 16) & 0xFF, v -> part.accept(16, v))
+				.slider("Green", 0, 255, () -> (rgb.getAsInt() >> 8) & 0xFF, v -> part.accept(8, v))
+				.slider("Blue", 0, 255, () -> rgb.getAsInt() & 0xFF, v -> part.accept(0, v))
+				.colorCode(rgb, v -> save(() -> set.accept(true, v)))
+				.note(note)
+				.note("Changing the color turns Own color on; Color and Gun tracers must be on");
+	}
+
+	/** PVP > General > Player outlines: colour (Valorant's three presets or own) and range. */
+	private Screen playerOutlines() {
+		Settings settings = mod.settings();
+		int[] presets = { com.example.gtmaddons.PlayerOutlines.RED, com.example.gtmaddons.PlayerOutlines.PURPLE, com.example.gtmaddons.PlayerOutlines.YELLOW };
+		String[] names = { "Red", "Purple", "Yellow" };
+		java.util.function.Supplier<String> presetLabel = () -> {
+			for (int i = 0; i < presets.length; i++) if ((settings.playerOutlineColor & 0xFFFFFF) == presets[i]) return "Color: " + names[i];
+			return String.format("Color: own (#%06X)", settings.playerOutlineColor & 0xFFFFFF);
+		};
+		java.util.function.BiConsumer<Integer, Integer> part = (shift, v) -> save(() -> settings.playerOutlineColor = (settings.playerOutlineColor & ~(0xFF << shift)) | ((v & 0xFF) << shift));
+		return new OptionsScreen(currentScreen(), "Player outlines")
+				.action(presetLabel, () -> save(() -> {
+					int next = 0;
+					for (int i = 0; i < presets.length; i++) if ((settings.playerOutlineColor & 0xFFFFFF) == presets[i]) next = (i + 1) % presets.length;
+					settings.playerOutlineColor = presets[next];
+				}))
+				.slider("Red", 0, 255, () -> (settings.playerOutlineColor >> 16) & 0xFF, v -> part.accept(16, v))
+				.slider("Green", 0, 255, () -> (settings.playerOutlineColor >> 8) & 0xFF, v -> part.accept(8, v))
+				.slider("Blue", 0, 255, () -> settings.playerOutlineColor & 0xFF, v -> part.accept(0, v))
+				.colorCode(() -> settings.playerOutlineColor & 0xFFFFFF, v -> save(() -> settings.playerOutlineColor = v))
+				.slider("Range", 8, 128, " blocks", () -> settings.playerOutlineRange, v -> save(() -> settings.playerOutlineRange = v))
+				.note(com.example.gtmaddons.PlayerOutlines.isUnsupported() ? "NOT AVAILABLE in this client yet: it can't hide outlines behind walls" : "Only players you can see: never through walls, glass or leaves,")
+				.note("and never invisible players. Click Color for Red / Purple / Yellow.");
 	}
 
 	private static final int GEAR = 20;
@@ -308,6 +374,13 @@ public class SettingsScreen extends ModScreen {
 				.build();
 		settings.active = gear != null;
 		addRenderableWidget(settings);
+		return y + ROW;
+	}
+
+	/** A setting that can't be used right now: one dark red row with no switch or ⚙; hovering says why. Returns the next row's y. */
+	private int lockedRow(int x, int y, String label, String why) {
+		addRenderableWidget(ThemedButton.lock(ThemedButton.create(Component.literal(label), b -> { }).bounds(x, y, BUTTON_WIDTH, 20)
+				.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(why))).build()));
 		return y + ROW;
 	}
 

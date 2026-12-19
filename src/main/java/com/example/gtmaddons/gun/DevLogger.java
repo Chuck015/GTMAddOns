@@ -70,6 +70,8 @@ public final class DevLogger {
 	private final MovementDebugger movement = new MovementDebugger(this);
 	private final SwingDebugger swing = new SwingDebugger(this);
 	private final TracerLogger tracers = new TracerLogger(this);
+	private final GunAnimationLogger gunAnimations = new GunAnimationLogger(this);
+	private final VehicleLogger vehicles = new VehicleLogger(this);
 	private final MeleeDamageDebugger melee = new MeleeDamageDebugger(this);
 	private final NetLauncherDebugger netLauncher = new NetLauncherDebugger(this);
 	private final NearLogger near = new NearLogger(this);
@@ -114,7 +116,11 @@ public final class DevLogger {
 	/** saveLog false is QA mode: chat lines only, no log file. */
 	public void setEnabled(boolean enabled, boolean saveLog) {
 		// Finish the current window under the old mode (switching dev <-> QA too).
-		if (!enabled || saveLog != this.saveLog) flushWindow();
+		if (!enabled || saveLog != this.saveLog) {
+			flushWindow();
+			guarded(DevFilter.VEHICLES, vehicles::stop);
+			guarded(DevFilter.GUN_ANIMATIONS, gunAnimations::stop);
+		}
 		if (enabled && !this.enabled) {
 			movement.reset();
 			equipment.reset();
@@ -140,6 +146,21 @@ public final class DevLogger {
 	 */
 	public boolean wants(DevFilter filter) {
 		return enabled && (settings == null || settings.filterOn(!saveLog, filter));
+	}
+
+	/** Checkers that failed once: off until the game restarts. */
+	private final java.util.Set<DevFilter> broken = java.util.EnumSet.noneOf(DevFilter.class);
+
+	/** Runs part of a checker; if it fails, that checker is switched off for this session instead of crashing the game. */
+	private void guarded(DevFilter filter, Runnable part) {
+		if (broken.contains(filter)) return;
+		try {
+			part.run();
+		} catch (RuntimeException | LinkageError e) {
+			broken.add(filter);
+			LOGGER.error("GTMAddOns: the dev filter {} failed and is off until the game restarts", filter, e);
+			writeBlock("CHECKER FAILED  " + filter, List.of(e + " at " + (e.getStackTrace().length > 0 ? e.getStackTrace()[0] : "?")));
+		}
 	}
 
 	private boolean windowOpen() {
@@ -232,6 +253,10 @@ public final class DevLogger {
 		movement.onFrame(client);
 		if (wants(DevFilter.SWINGS)) swing.onFrame(client);
 		if (wants(DevFilter.TRACERS)) tracers.onFrame(client);
+		if (wants(DevFilter.GUN_ANIMATIONS)) guarded(DevFilter.GUN_ANIMATIONS, () -> gunAnimations.onFrame(client));
+		else guarded(DevFilter.GUN_ANIMATIONS, () -> gunAnimations.stop());
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onFrame(client));
+		else guarded(DevFilter.VEHICLES, () -> vehicles.stop());
 		if (wants(DevFilter.MELEE_DAMAGE)) melee.onFrame(client);
 		if (wants(DevFilter.NET_LAUNCHER)) netLauncher.onFrame(client);
 		near.onFrame();
@@ -390,6 +415,7 @@ public final class DevLogger {
 		int me = client.player != null ? client.player.getId() : -1;
 		boolean involvesMe = entityId == me || causeId == me;
 		if (wants(DevFilter.SWINGS)) swing.onAnyDamage(entityId, causeId);
+		onVehicleLine(String.format("DAMAGE  on %s%s  type=%s  by %s%s  direct %s", entityName(entityId), entityId == me ? " (YOU)" : "", damageType, entityName(causeId), causeId == me ? " (YOU)" : "", entityName(directId)));
 		if (involvesMe) {
 			openWindow(client);
 			if (causeId == me && entityId != me && wants(DevFilter.SWINGS)) swing.onHit(entityName(entityId));
@@ -409,6 +435,11 @@ public final class DevLogger {
 	 * For a player target: what's in their chest slot and whether they count
 	 * as on a wingsuit (the Net Launcher only counts hits on those).
 	 */
+	/** Why a hit of yours did or didn't play the hit sound (HitSounds). */
+	public void onHitSound(String line) {
+		if (windowOpen() && wants(DevFilter.DAMAGE)) add("HIT SOUND  " + line);
+	}
+
 	private static String targetGear(int entityId) {
 		Minecraft client = Minecraft.getInstance();
 		Entity entity = entityId >= 0 && client.level != null ? client.level.getEntity(entityId) : null;
@@ -426,6 +457,7 @@ public final class DevLogger {
 	public void onActionBar(Component text) {
 		if (!enabled) return;
 		near.onMessage(text, true);
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onHud("ACTION BAR", text));
 		if (wants(DevFilter.SWINGS)) swing.onActionBar(text.getString());
 		String lower = text.getString().toLowerCase(java.util.Locale.ROOT);
 		if (lower.contains("combo") || lower.contains("recovering")) openWindow(Minecraft.getInstance());
@@ -451,6 +483,8 @@ public final class DevLogger {
 		Minecraft client = Minecraft.getInstance();
 		double distance = position != null && client.player != null ? client.player.getEyePosition().distanceTo(position) : Double.NaN;
 		movement.onSound(soundId, distance);
+		if (wants(DevFilter.GUN_ANIMATIONS)) guarded(DevFilter.GUN_ANIMATIONS, () -> gunAnimations.onSound(soundId, distance, volume, pitch));
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onSound(soundId, distance, volume, pitch));
 		if (wants(DevFilter.SWINGS)) swing.onSound(soundId, distance);
 		if (!windowOpen() || !wants(DevFilter.SOUNDS)) return;
 		add(String.format("SOUND  %s  category=%s  volume=%.2f  pitch=%.2f  %s", soundId, category, volume, pitch,
@@ -461,6 +495,10 @@ public final class DevLogger {
 		if (!enabled) return;
 		Minecraft client = Minecraft.getInstance();
 		if (client.player != null && entityId == client.player.getId()) movement.onSound(soundId, 0.0);
+		Entity source = client.level != null ? client.level.getEntity(entityId) : null;
+		double distance = source != null && client.player != null ? source.distanceTo(client.player) : Double.NaN;
+		if (wants(DevFilter.GUN_ANIMATIONS)) guarded(DevFilter.GUN_ANIMATIONS, () -> gunAnimations.onSound(soundId, distance, volume, pitch));
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onSound(soundId, distance, volume, pitch));
 		if (!windowOpen() || !wants(DevFilter.SOUNDS)) return;
 		add(String.format("SOUND  %s  category=%s  volume=%.2f  pitch=%.2f  from entity %s",
 				soundId, category, volume, pitch, entityName(entityId)));
@@ -472,6 +510,7 @@ public final class DevLogger {
 	}
 
 	public void onParticle(String particleId, int count) {
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onParticle(particleId, count));
 		if (!windowOpen() || !wants(DevFilter.PARTICLES)) return;
 		// Particles come in bursts, so they're tallied and listed once per window.
 		particleCounts.merge(particleId, Math.max(1, count), Integer::sum);
@@ -483,11 +522,24 @@ public final class DevLogger {
 	 * gives its exact length in ticks.
 	 */
 	public void onCooldown(String group, int ticks) {
+		if (wants(DevFilter.GUN_ANIMATIONS)) guarded(DevFilter.GUN_ANIMATIONS, () -> gunAnimations.onCooldown(group, ticks));
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onCooldown(group, ticks));
 		if (!windowOpen() || !wants(DevFilter.COOLDOWNS)) return;
 		add(String.format("COOLDOWN  %s  %d ticks (%dms)", group, ticks, ticks * 50));
 	}
 
+	/** A line for the ride being logged (VehicleSignals, HitSounds). */
+	public void onVehicleLine(String line) {
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.note(line));
+	}
+
+	/** Every boss bar change: GTM's vehicle HUD may be drawn with them. */
+	public void onBossBar(net.minecraft.network.protocol.game.ClientboundBossEventPacket packet) {
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onBossBar(packet));
+	}
+
 	public void onTitle(String kind, Component text) {
+		if (wants(DevFilter.VEHICLES)) guarded(DevFilter.VEHICLES, () -> vehicles.onHud(kind, text));
 		if (!windowOpen() || !wants(DevFilter.TITLES)) return;
 		add(String.format("%s  %s", kind, describe(text)));
 	}
@@ -724,7 +776,7 @@ public final class DevLogger {
 	 * font spelled out - hitmarkers are often a private-use character drawn
 	 * from a resource-pack font, which would otherwise look empty.
 	 */
-	private static String describe(Component text) {
+	static String describe(Component text) {
 		StringBuilder plain = new StringBuilder();
 		List<String> fonts = new ArrayList<>();
 		text.visit((Style style, String part) -> {

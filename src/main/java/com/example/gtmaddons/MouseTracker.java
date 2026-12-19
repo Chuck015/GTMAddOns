@@ -41,6 +41,9 @@ public final class MouseTracker {
 		public MeleeAimTracker.Stats aim;
 		/** The combo timing numbers of the same fight (ComboTracker.Stats). */
 		public ComboTracker.Stats combo;
+		/** Click holds, even clicks, attacks and turning without the mouse (InputChecks), and gun aim (GunAimTracker) of the same fight. */
+		public InputChecks.Stats checks;
+		public GunAimTracker.Stats gunAim;
 		/** The fight's probe results (Probes: rules from the remote config), sent as the fight's "probes", not in mouse_input. */
 		public com.google.gson.JsonObject probes;
 		public int frames, mouseFrames, otherFrames, fastMoves;
@@ -99,6 +102,8 @@ public final class MouseTracker {
 			if (clicks != null) clicks.addTo(o);
 			if (aim != null) aim.addTo(o);
 			if (combo != null) combo.addTo(o);
+			if (checks != null) checks.addTo(o);
+			if (gunAim != null) gunAim.addTo(o);
 			return o;
 		}
 	}
@@ -118,6 +123,8 @@ public final class MouseTracker {
 		if (Remote.on("click_stats", true)) ClickTracker.INSTANCE.onFightStart();
 		if (Remote.on("aim_stats", true)) MeleeAimTracker.INSTANCE.onFightStart();
 		if (Remote.on("combo_stats", true)) ComboTracker.INSTANCE.onFightStart();
+		if (Remote.on("input_checks", true)) InputChecks.INSTANCE.onFightStart();
+		if (Remote.on("gun_aim_stats", true)) GunAimTracker.INSTANCE.onFightStart();
 		Probes.onFightStart();
 	}
 
@@ -128,11 +135,15 @@ public final class MouseTracker {
 		ClickTracker.Stats clicks = ClickTracker.INSTANCE.onFightEnd();
 		MeleeAimTracker.Stats aim = MeleeAimTracker.INSTANCE.onFightEnd();
 		ComboTracker.Stats combo = ComboTracker.INSTANCE.onFightEnd();
+		InputChecks.Stats checks = InputChecks.INSTANCE.onFightEnd();
+		GunAimTracker.Stats gunAim = GunAimTracker.INSTANCE.onFightEnd();
 		com.google.gson.JsonObject probes = Probes.onFightEnd();
 		if (done != null) {
 			done.clicks = clicks;
 			done.aim = aim;
 			done.combo = combo;
+			done.checks = checks;
+			done.gunAim = gunAim;
 			done.probes = probes;
 		}
 		return done;
@@ -143,6 +154,8 @@ public final class MouseTracker {
 		ClickTracker.INSTANCE.onFightDrop();
 		MeleeAimTracker.INSTANCE.onFightDrop();
 		ComboTracker.INSTANCE.onFightDrop();
+		InputChecks.INSTANCE.onFightDrop();
+		GunAimTracker.INSTANCE.onFightDrop();
 		Probes.onFightDrop();
 	}
 
@@ -178,6 +191,8 @@ public final class MouseTracker {
 		if (first || fight == null) return;
 		// Inventory, chat and menus: the mouse is not turning you, so not counted.
 		if (Mc.screen(client) != null || dtNanos <= 0) return;
-		fight.add(dtNanos / 1_000_000.0, mouseYaw, mousePitch, turnYaw, turnPitch, Mth.wrapDegrees(turnYaw - mouseYaw), turnPitch - mousePitch);
+		double otherYaw = Mth.wrapDegrees(turnYaw - mouseYaw), otherPitch = turnPitch - mousePitch;
+		fight.add(dtNanos / 1_000_000.0, mouseYaw, mousePitch, turnYaw, turnPitch, otherYaw, otherPitch);
+		if (Math.hypot(otherYaw, otherPitch) > STILL_DEG) InputChecks.INSTANCE.onOtherTurn(player, otherYaw, otherPitch);
 	}
 }

@@ -191,9 +191,10 @@ public class GTMAddOnsClient implements ClientModInitializer {
 		BoostHeightHud.init(settings);
 		BoostLimitView.init(settings);
 		GunTracers.init(settings);
+		PlayerOutlines.init(settings);
 		DroppedItemSizes.init(settings);
 		ChestHotkeys.init(settings);
-		com.example.gtmaddons.probe.Remote.init(settings);
+		com.example.gtmaddons.probe.Remote.init();
 		MenuKey.init(settings);
 		// Swap information became one switch over its parts: on for anyone who already used one of them.
 		if (!settings.swapInfoMigrated) {
@@ -221,10 +222,12 @@ public class GTMAddOnsClient implements ClientModInitializer {
 			// Before CombatTracker, so a death is seen before it clears the tag.
 			GearTracker.INSTANCE.onFrame(client);
 			DroppedItemLabels.onFrame(client);
+			PlayerOutlines.onFrame(client);
 			GunSounds.INSTANCE.setPlayer(client.player != null, client.player != null ? client.player.getX() : 0.0, client.player != null ? client.player.getY() : 0.0, client.player != null ? client.player.getZ() : 0.0);
 			MovementInputTracker.INSTANCE.onFrame(client);
 			MouseTracker.INSTANCE.onFrame(client);
 			MeleeAimTracker.INSTANCE.onFrame(client);
+			GunAimTracker.INSTANCE.onFrame(client);
 			MoveStates.INSTANCE.onFrame(client);
 			com.example.gtmaddons.probe.ProbeWatch.onFrame(client);
 			FightTracker.INSTANCE.onFrame(client);
@@ -232,6 +235,7 @@ public class GTMAddOnsClient implements ClientModInitializer {
 			ShotTracker.INSTANCE.onFrame(client);
 			NetFightEnd.INSTANCE.onFrame(client);
 			showUpdateNotice(client);
+			com.example.gtmaddons.gun.VehicleSignals.INSTANCE.onFrame(client);
 			HitSounds.INSTANCE.onFrame(client);
 			ComboTracker.INSTANCE.onFrame(client);
 			LatencyTester.INSTANCE.onFrame(client);
@@ -265,6 +269,7 @@ public class GTMAddOnsClient implements ClientModInitializer {
 		// FightTracker holds them, then hands each finished fight over.
 		ShotTracker.INSTANCE.addListener(FightTracker.INSTANCE::addShot);
 		ShotTracker.INSTANCE.addListener(MoveStates.INSTANCE::onShotResult);
+		ShotTracker.INSTANCE.addListener(GunAimTracker.INSTANCE::onShot);
 		ComboTracker.INSTANCE.addListener(FightTracker.INSTANCE::addCombo);
 		FightTracker.INSTANCE.addListener(stats::submitFight);
 		FightTracker.INSTANCE.addListener(SessionStats.INSTANCE::onFight);
@@ -585,7 +590,7 @@ public class GTMAddOnsClient implements ClientModInitializer {
 	}
 
 	public boolean isComboTimerOn() {
-		return settings.comboTimer;
+		return settings.comboTimer && ComboTracker.TIMERS_USABLE;
 	}
 
 	public void setComboTimerOn(boolean on) {
@@ -693,7 +698,7 @@ public class GTMAddOnsClient implements ClientModInitializer {
 			case LAST_SWAP -> settings.cornerSwapText;
 			case BOOST_ANGLE -> settings.boostAngle;
 			case BOOST_HEIGHT -> settings.boostHeight && settings.boostHeightReadout;
-			case COMBO_LOCK, COMBO_HIT -> settings.comboTimer;
+			case COMBO_LOCK, COMBO_HIT -> isComboTimerOn();
 			case COMBAT_TIMER -> settings.combatTimer;
 		};
 	}

@@ -3,6 +3,7 @@
   "package": "com.example.gtmaddons.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "AttackMixin",
     "BetterSwingMixin",
     "ChestHotkeyMixin",
     "ClientPlayNetworkHandlerMixin",
@@ -30,7 +31,11 @@
     "RecipeBookMixin",
     "SoundSystemMixin",
     "SpriteContentsMixin",
-    "SwapClickPacketMixin"
+    "SwapClickPacketMixin",
+    "OutlineDepthMixin",
+    "OutlinePipelineMixin",
+    "PlayerOutlineColorMixin",
+    "PlayerOutlineMixin"
   ],
   "injectors": {
     "defaultRequire": 1

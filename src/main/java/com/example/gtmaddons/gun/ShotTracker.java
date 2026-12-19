@@ -173,6 +173,23 @@ public final class ShotTracker {
 		listeners.add(listener);
 	}
 
+	/** Your last shot (System.nanoTime, -1 = none yet) and its gun; HitSounds ties hits to it. */
+	private long lastShotNanos = -1L;
+	private String lastShotGun = "";
+
+	public long lastShotNanos() {
+		return lastShotNanos;
+	}
+
+	/** The gun in your hand as of the last frame, or null. */
+	public String heldGun() {
+		return lastGun;
+	}
+
+	public String lastShotGun() {
+		return lastShotGun;
+	}
+
 	// ---- Per frame ----
 
 	public void onFrame(Minecraft client) {
@@ -208,6 +225,8 @@ public final class ShotTracker {
 				Shot fired = new Shot(now, gun, lastAmmo, ammo, response, PvpCategory.classify(player),
 						isMovementGun(gun) ? lastFrameBps : null);
 				shots.add(fired);
+				lastShotNanos = now;
+				lastShotGun = gun;
 				com.example.gtmaddons.MoveStates.INSTANCE.onShotFired(fired.wallMillis);
 				if (com.example.gtmaddons.probe.Probes.wants("shot")) com.example.gtmaddons.probe.Probes.emit("shot", "gun", gun, "cat", PvpCategory.classify(player).name(), "move", com.example.gtmaddons.MoveStates.stateName(Minecraft.getInstance()));
 			}

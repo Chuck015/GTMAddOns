@@ -27,7 +27,7 @@ public final class HudLayout {
 		SWAP_TIMER("Swap timer", false, Component.literal("Swap Timer: 0.412s").withStyle(ChatFormatting.YELLOW)),
 		LAST_SWAP("Corner swap text", true, Component.literal("Last Swap: 0.412s")),
 		BOOST_ANGLE("Boost angle", false, Component.literal("✔ Boost ready · 14.2° up").withStyle(ChatFormatting.GREEN)),
-		BOOST_HEIGHT("Boost height", false, Component.literal("✔ Low enough to boost · Y 187 (limit 200)").withStyle(ChatFormatting.GREEN)),
+		BOOST_HEIGHT("Boost height", false, Component.literal("✔ Low enough to boost · Y 237 (limit 250)").withStyle(ChatFormatting.GREEN)),
 		COMBO_LOCK("Combo'd timer", false, Component.literal("⚔ Combo'd |||||||||||||||||||| 0.43s").withStyle(ChatFormatting.RED)),
 		COMBO_HIT("Hit again timer", false, Component.literal("⚔ Hit again |||||||||||||||||||| 0.31s").withStyle(ChatFormatting.AQUA)),
 		COMBAT_TIMER("Combat timer", false, Component.literal("⚔ In combat 12.4s").withStyle(ChatFormatting.RED));

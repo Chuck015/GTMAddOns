@@ -21,6 +21,7 @@ public abstract class InGameHudMixin {
 	@Inject(method = "setOverlayMessage", at = @At("HEAD"), cancellable = true)
 	private void gtmaddons$onActionBar(Component message, boolean tinted, CallbackInfo ci) {
 		DevLogger.INSTANCE.onActionBar(message);
+		com.example.gtmaddons.gun.VehicleSignals.INSTANCE.onText("ACTION BAR", message);
 		if (ComboTracker.INSTANCE.onActionBar(message)) ci.cancel();
 	}
 }

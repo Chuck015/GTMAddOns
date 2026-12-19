@@ -37,7 +37,7 @@ public final class Settings {
 	public boolean swapDebug = false;
 	/** Latency tester: gun and wing boost response times in chat (see LatencyTester). */
 	public boolean latencyTester = false;
-	/** Live Combo'd and hit-again timers in place of GTM's frozen messages (see ComboTracker). */
+	/** Live Combo'd and hit-again timers in place of GTM's frozen messages (does nothing while ComboTracker.TIMERS_USABLE is false). */
 	public boolean comboTimer = false;
 	/** JP: Better swing - every swing of yours restarts the animation, at betterSwingSpeed % of its normal speed (BetterSwing; visual only). */
 	public boolean betterSwing = false;
@@ -64,8 +64,6 @@ public final class Settings {
 	public boolean hideRecipeBook = false;
 	/** Wing: Armor hotkey lock - hotbar / offhand swap keys do nothing over the helmet, leggings and boots slots of your inventory (ChestHotkeys). */
 	public boolean chestHotkeysOnly = false;
-	/** Misc: Extra tracking - run the tracking rules from the remote config (Probes) and upload their numbers with each fight. */
-	public boolean extraTracking = true;
 	/** Names above items lying on the ground, only for items in plain view (DroppedItemLabels). */
 	public boolean droppedItemNames = false;
 	/** Dropped item names: only name items whose name contains one of droppedItemFilter (ignoring case); off = every item. */
@@ -100,9 +98,23 @@ public final class Settings {
 
 	/** Gun tracers (GunTracers): the size of everyone's gun tracers, All x category x gun, each 0-100% (0 hides them). */
 	public boolean gunTracers = false;
+	/** PVP > General: Player outlines - a coloured outline around other players you can see, never through walls (PlayerOutlines). */
+	public boolean playerOutlines = false;
+	/** Player outlines: colour (0xRRGGBB) and range in blocks. */
+	public int playerOutlineColor = 0xFF3B3B;
+	public int playerOutlineRange = 64;
 	public int tracerSizeAll = 100;
+	/** Gun tracers: the three switches on its ⚙ page. Size / color off = GTM's own, keeping what is set; shown off = no tracers at all. */
+	public boolean tracerSizeOn = true;
+	public boolean tracerColorOn = true;
+	public boolean tracersShown = true;
 	public Map<String, Integer> tracerSizeCategory = new HashMap<>();
 	public Map<String, Integer> tracerSizeGun = new HashMap<>();
+	/** Gun tracers: a colour per category (0xRRGGBB) drawn instead of GTM's own; a category not in here keeps GTM's colour (GunTracers). */
+	public Map<String, Integer> tracerColorCategory = new HashMap<>();
+	/** Gun tracers: a colour (0xRRGGBB) for your own shots, whatever the gun; beats the category colours. */
+	public boolean tracerOwnColorOn = false;
+	public int tracerOwnColor = 0x30C8FF;
 
 	/** 0-100: how much of the cobweb texture is made see-through (CobwebTransparency). */
 	public int cobwebTransparency = 0;
@@ -138,10 +150,14 @@ public final class Settings {
 	public String hitSoundMeleeId = null;
 	public float hitSoundMeleeVolume = -1.0f;
 	public float hitSoundMeleePitch = -1.0f;
+	public String hitSoundVehicleId = null;
+	public float hitSoundVehicleVolume = -1.0f;
+	public float hitSoundVehiclePitch = -1.0f;
 	/** Which hits play it: a headshot, a body shot (a gun hit that wasn't a headshot), a melee hit. */
 	public boolean hitSoundHeadshot = true;
 	public boolean hitSoundBody = true;
 	public boolean hitSoundMelee = true;
+	public boolean hitSoundVehicle = true;
 	/**
 	 * Dev mode's and QA mode's filters that are switched OFF (DevFilter names). Stored as the
 	 * off ones so a filter added later is on by default. Each mode has its own list.
@@ -176,6 +192,7 @@ public final class Settings {
 					if (settings.qaFiltersOff == null) settings.qaFiltersOff = new HashSet<>();
 					if (settings.tracerSizeCategory == null) settings.tracerSizeCategory = new HashMap<>();
 					if (settings.tracerSizeGun == null) settings.tracerSizeGun = new HashMap<>();
+					if (settings.tracerColorCategory == null) settings.tracerColorCategory = new HashMap<>();
 					if (settings.droppedItemFilter == null) settings.droppedItemFilter = new java.util.ArrayList<>();
 					if (settings.droppedItemSizeFilter == null) settings.droppedItemSizeFilter = new java.util.ArrayList<>();
 					return settings;

@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 
 import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Collects how you click during a fight - information only, nothing rates or flags anyone with it (it is stored with the fight next to
@@ -75,6 +77,18 @@ public final class ClickTracker {
 
 	private Stats fight = null;
 	private long lastLeftNanos = -1L;
+	/** The last left click for the probe "click" event's gap_ms (any time, not only in fights; -1 = none yet). */
+	private long lastProbeLeftNanos = -1L;
+
+	/** When you last left-clicked with no screen open (System.nanoTime), or -1. */
+	public long lastLeftClickNanos() {
+		return lastProbeLeftNanos;
+	}
+
+	/** Keys and buttons held down right now (KeyMapping.set), to tell a held keyboard key's repeat from a real press. */
+	private final Set<InputConstants.Key> held = new HashSet<>();
+	/** The key whose next click is a repeat: set again while already held (the game sends key repeat as more presses). */
+	private InputConstants.Key repeatKey;
 	/** Left clicks in the last second. */
 	private final ArrayDeque<Long> recent = new ArrayDeque<>();
 
@@ -97,15 +111,48 @@ public final class ClickTracker {
 		fight = null;
 	}
 
+	/**
+	 * A key or mouse button went down or up (KeyMapping.set, KeyClickMixin). For a keyboard key the game calls this again, with down
+	 * = true, for every key repeat while it is held, right before the repeat's click: that second "down" marks the click as a repeat.
+	 * Mouse buttons never repeat.
+	 */
+	public void onSet(InputConstants.Key key, boolean down) {
+		if (down) {
+			// A mouse button can be "down" twice too: its release is lost when a screen opens while it is held.
+			boolean first = held.add(key) || key.getType() == InputConstants.Type.MOUSE;
+			if (!first) repeatKey = key;
+			else if (key.equals(repeatKey)) repeatKey = null;
+			if (isAttack(key)) InputChecks.INSTANCE.onAttackButton(true, first);
+		} else {
+			held.remove(key);
+			if (key.equals(repeatKey)) repeatKey = null;
+			if (isAttack(key)) InputChecks.INSTANCE.onAttackButton(false, false);
+		}
+	}
+
+	private static boolean isAttack(InputConstants.Key key) {
+		Options options = Minecraft.getInstance().options;
+		return options != null && key.equals(((KeyMappingAccessor) options.keyAttack).gtmaddons$key());
+	}
+
 	/** A key or mouse button was pressed with no screen open (KeyClickMixin). */
 	public void onKey(InputConstants.Key key) {
+		boolean repeat = key.equals(repeatKey);
+		repeatKey = null;
+		// source: the attack / use key is a mouse button or a keyboard key; repeat: a held keyboard key repeating, not a press.
+		String source = key.getType() == InputConstants.Type.MOUSE ? "mouse" : "key";
 		Options options = Minecraft.getInstance().options;
 		if (options == null) return;
 		if (key.equals(((KeyMappingAccessor) options.keyAttack).gtmaddons$key())) {
-			com.example.gtmaddons.probe.Probes.emit("click", "button", "left");
+			// gap_ms: time since your previous left click (none for the first), for rules on the spread of click gaps.
+			long now = System.nanoTime();
+			Double gap = lastProbeLeftNanos < 0 ? null : Math.round((now - lastProbeLeftNanos) / 10_000.0) / 100.0;
+			lastProbeLeftNanos = now;
+			com.example.gtmaddons.probe.Probes.emit("click", "button", "left", "gap_ms", gap, "source", source, "repeat", repeat);
+			InputChecks.INSTANCE.onAttackClick(repeat, held.contains(key));
 			onLeftClick();
 		} else if (key.equals(((KeyMappingAccessor) options.keyUse).gtmaddons$key())) {
-			com.example.gtmaddons.probe.Probes.emit("click", "button", "right");
+			com.example.gtmaddons.probe.Probes.emit("click", "button", "right", "source", source, "repeat", repeat);
 			if (fight != null) fight.right++;
 		}
 	}

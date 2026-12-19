@@ -40,7 +40,7 @@ import com.example.gtmaddons.probe.Remote;
  *
  * This does two things:
  *
- * 1. Live timers (Settings > Better combo timers): as soon as you're hit,
+ * 1. Live timers (Better combo timers; switched off until fixed, see TIMERS_USABLE): as soon as you're hit,
  *    or land a hit, a countdown above the crosshair (movable in Settings >
  *    Move HUD) shows how long until you can hit back / hit again. GTM's
  *    frozen messages are hidden. Your
@@ -127,7 +127,13 @@ public final class ComboTracker {
 	/** Your combos, by victim entity id. */
 	private final Map<Integer, Chain> myChains = new HashMap<>();
 
-	private boolean timersEnabled = true;
+	/**
+	 * Whether Better combo timers can be used. false since 2026-12-18, for everyone, until the timers are fixed for GTM's new combo
+	 * times (not known yet): the settings row is locked ("Disabled") and the saved setting does nothing, so GTM's own messages show unchanged. The
+	 * combo tracking behind them (stats, probes, dev log) still runs. Set to true to bring everything back.
+	 */
+	public static final boolean TIMERS_USABLE = false;
+	private boolean timersEnabled = false;
 	// Combo'd: you were hit and can't hit back yet
 	private long lockStartNanos = -1L;
 	private long lockEndNanos = 0L;
@@ -210,6 +216,18 @@ public final class ComboTracker {
 	/** Melee clicks not yet known to be a hit, a blank or a miss, oldest first. */
 	/** Each pending click: { when (nanos), where it was aimed (MeleeAimTracker.NO_TARGET / OFF_TARGET / ON_TARGET) }. */
 	private final ArrayDeque<long[]> pendingClicks = new ArrayDeque<>();
+
+	/*
+	 * Openings, for the probe events melee_click and opening_end. An opening starts with your first melee swing at a player in range
+	 * (MeleeAimTracker says a target was there) after CHAIN_TIMEOUT_NANOS with no melee hit either way, and ends at the first melee hit
+	 * by either of you, or when you stop swinging for CHAIN_TIMEOUT_NANOS. Its first swing is the "opener": whether it hit, blanked or
+	 * missed answers "first hit missed %". Information only, for probe rules.
+	 */
+	private long lastAnyMeleeHitNanos = -1L, openingStartNanos = -1L, openingLastClickNanos = -1L;
+	private boolean openingActive = false;
+	private int openingSwings = 0;
+	private String openerResult = null;
+	private static final String[] AIM_NAMES = { "none", "off", "on" };
 	private long lastMyHitNanos = -1L;
 	private int clicksSinceHit = 0, blanksSinceHit = 0, blanksSinceLock = 0;
 	/** The full length of a timer as the server's first message after it started gave it (elapsed + time left). */
@@ -241,10 +259,11 @@ public final class ComboTracker {
 		if (targetId == me.getId()) {
 			Entity attacker = client.level.getEntity(causeId);
 			if (!(attacker instanceof Player player) || !isMeleeItem(player.getMainHandItem())) return;
+			endOpening(false, now);
 			lockStartNanos = now;
 			lastLockMsgNanos = -1L;
 			if (fight != null) fight.locks++;
-			if (Probes.wants("melee_hit_me")) Probes.emit("melee_hit_me", "item", Probes.itemId(player.getMainHandItem()), "dist", Probes.round(other.distanceTo(me)), "move", MoveStates.stateName(client));
+			if (Probes.wants("melee_hit_me")) Probes.emit("melee_hit_me", com.example.gtmaddons.probe.ProbeWatch.withPings(player, "item", Probes.itemId(player.getMainHandItem()), "dist", Probes.round(other.distanceTo(me)), "move", MoveStates.stateName(client)));
 			long learned = learned(lockSamples);
 			lockEndNanos = now + (learned > 0 ? learned : LOCK_NANOS);
 			blanksSinceLock = 0;
@@ -264,8 +283,9 @@ public final class ComboTracker {
 			int clicksBefore = clicksSinceHit, blanksBefore = blanksSinceHit;
 			onMyHit(me, player, now);
 			startHitCooldown(me, now);
-			if (Probes.wants("melee_hit")) Probes.emit("melee_hit", "item", Probes.itemId(me.getMainHandItem()), "group", hitGroup != null ? hitGroup.toString() : null,
-					"dist", Probes.round(other.distanceTo(me)), "gap_ms", gapBefore >= 0 ? Probes.round(gapBefore / 1_000_000.0) : null, "clicks", clicksBefore, "blanks", blanksBefore);
+			endOpening(true, now);
+			if (Probes.wants("melee_hit")) Probes.emit("melee_hit", com.example.gtmaddons.probe.ProbeWatch.withPings(player, "item", Probes.itemId(me.getMainHandItem()), "group", hitGroup != null ? hitGroup.toString() : null,
+					"dist", Probes.round(other.distanceTo(me)), "gap_ms", gapBefore >= 0 ? Probes.round(gapBefore / 1_000_000.0) : null, "clicks", clicksBefore, "blanks", blanksBefore));
 			// You landed a hit, so their combo on you (if any) is broken.
 			// No combo to break and none of yours to hold: a first hit.
 			Chain broken = enemyChains.remove(targetId);
@@ -282,6 +302,7 @@ public final class ComboTracker {
 		long now = System.nanoTime();
 		while (!pendingClicks.isEmpty() && now - pendingClicks.peekFirst()[0] > CLICK_RESOLVE_NANOS) {
 			long[] click = pendingClicks.removeFirst();
+			clickResolved(click, "miss");
 			ClickTracker.INSTANCE.onMeleeMiss();
 			MeleeAimTracker.INSTANCE.onClickOutcome((int) click[1], 2);
 		}
@@ -342,9 +363,9 @@ public final class ComboTracker {
 
 	// ---- Live timers ----
 
-	/** Settings > Better combo timers. When off, GTM's own messages are shown unchanged. */
+	/** Settings > Better combo timers. When off (or not TIMERS_USABLE), GTM's own messages are shown unchanged. */
 	public void setTimersEnabled(boolean enabled) {
-		timersEnabled = enabled;
+		timersEnabled = enabled && TIMERS_USABLE;
 	}
 
 	/**
@@ -434,13 +455,52 @@ public final class ComboTracker {
 	/** A left click (ClickTracker). Melee ones wait to hear what they did. */
 	void onClick() {
 		if (!holdingMelee()) return;
-		pendingClicks.addLast(new long[] { System.nanoTime(), MeleeAimTracker.INSTANCE.aimForClick() });
+		long now = System.nanoTime();
+		int aim = MeleeAimTracker.INSTANCE.aimForClick();
+		// Which swing of an opening this is (1 = the opener), or 0 if it isn't part of one.
+		int swing = 0;
+		if (aim != MeleeAimTracker.NO_TARGET) {
+			boolean quiet = lastAnyMeleeHitNanos < 0 || now - lastAnyMeleeHitNanos > CHAIN_TIMEOUT_NANOS;
+			boolean stale = openingActive && now - openingLastClickNanos > CHAIN_TIMEOUT_NANOS;
+			if ((!openingActive || stale) && quiet) {
+				openingActive = true;
+				openingSwings = 0;
+				openingStartNanos = now;
+				openerResult = null;
+			}
+			if (openingActive) {
+				swing = ++openingSwings;
+				openingLastClickNanos = now;
+			}
+		}
+		pendingClicks.addLast(new long[] { now, aim, swing });
 		clicksSinceHit++;
+	}
+
+	/** A melee click's result is known: probe event melee_click (result, aim at the click, opener, which swing of the opening). */
+	private void clickResolved(long[] click, String result) {
+		int swing = (int) click[2];
+		if (swing == 1) openerResult = result;
+		if (Probes.wants("melee_click")) {
+			int aim = (int) click[1];
+			Probes.emit("melee_click", "result", result, "aim", aim >= 0 && aim < AIM_NAMES.length ? AIM_NAMES[aim] : "none", "opener", swing == 1, "swing", swing);
+		}
+	}
+
+	/** A melee hit either way: an opening in progress ends (probe event opening_end), and the quiet time before the next one starts. */
+	private void endOpening(boolean mine, long now) {
+		if (openingActive) {
+			openingActive = false;
+			Probes.emit("opening_end", "won", mine, "swings", openingSwings, "ms", Probes.round((now - openingStartNanos) / 1_000_000.0),
+					"opener_result", openerResult != null ? openerResult : "pending");
+		}
+		lastAnyMeleeHitNanos = now;
 	}
 
 	private void resolveBlank() {
 		long[] click = pendingClicks.pollFirst();
 		if (click == null) return;
+		clickResolved(click, "blank");
 		ClickTracker.INSTANCE.onMeleeBlank();
 		MeleeAimTracker.INSTANCE.onClickOutcome((int) click[1], 1);
 	}
@@ -449,6 +509,7 @@ public final class ComboTracker {
 	private void onMyHit(LocalPlayer me, Player victim, long now) {
 		long[] click = pendingClicks.pollFirst();
 		if (click != null) {
+			clickResolved(click, "hit");
 			ClickTracker.INSTANCE.onMeleeHit();
 			MeleeAimTracker.INSTANCE.onClickOutcome((int) click[1], 0);
 		}

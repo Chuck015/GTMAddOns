@@ -35,14 +35,14 @@ import java.util.regex.Pattern;
  *
  * A "where" maps a field to a value (equal; text ignores case) or to {"min", "max", "re", "in": [...], "not": true}. A rule can also have
  * "sample" (0-1, the share of players who run it, fixed per player), "min_mod" / "max_mod" (mod versions) and "enabled": false (kept in the
- * config, ready, but not run - the mod skips it and it is not listed under Extra tracking). Results are per fight,
+ * config, ready, but not run - the mod skips it). Results are per fight,
  * uploaded with it as "probes" (flat numbers, shown in Raw info). Only while a fight is being recorded and probes are on (Remote.probesOn).
  *
  * Events and their fields (dist in blocks, times in ms, text lowercased and cut to 200 characters):
  *   damage       to_me, by_me, type, direct, dist, cause_player, target_player, item (the cause's held item id), move (yours, if to_me),
- *                target_hp (the target's health as your client knew it when the hit arrived)
- *   melee_hit    item, group, dist, gap_ms, clicks, blanks            (your melee hit on a player, as ComboTracker counts it)
- *   melee_hit_me item, dist, move                                    (a player's melee hit on you)
+ *                target_hp (the target's health as your client knew it when the hit arrived); with ping, their_ping, ping_diff, fps
+ *   melee_hit    item, group, dist, gap_ms, clicks, blanks, + pings   (your melee hit on a player, as ComboTracker counts it)
+ *   melee_hit_me item, dist, move, + pings                                    (a player's melee hit on you)
  *   combo_msg    left_ms     /   recover_msg  left_ms                 (GTM's "Combo'd" / "Target recovering" action bar)
  *   cooldown     group, ticks                                        (the server setting your item cooldown)
  *   action_bar / title / subtitle   text
@@ -52,6 +52,9 @@ import java.util.regex.Pattern;
  *   shot         gun, cat, move          /   shot_result  gun, cat, hit, headshot, kill, dist, netted, move (at the shot)
  *   move         state (air / still / strafe / run), on each change
  *   swap         result, ms, cat, type
+ *   melee_click  result (hit / blank / miss), aim (none / off / on target at the click), opener, swing (which swing of an opening; 0 = none)
+ *   opening_end  won (you landed the first hit), swings (yours before it), ms (opener to first hit), opener_result (or pending)
+ *                (an opening = your first swing at a player in range after 2 s without a melee hit either way; see ComboTracker)
  *   health, hotbar, sprint, velocity, boost_press, boost, jetpack_tap, jetpack_start, near, fight_start, fight_end: see ProbeWatch
  */
 public final class Probes {
@@ -61,7 +64,8 @@ public final class Probes {
 	private static final Pattern ID = Pattern.compile("[a-z0-9_]{1," + MAX_ID + "}");
 	public static final List<String> EVENTS = List.of("damage", "melee_hit", "melee_hit_me", "combo_msg", "recover_msg", "cooldown", "action_bar",
 			"title", "subtitle", "sound", "particle", "click", "shot", "shot_result", "move", "swap",
-			"health", "hotbar", "sprint", "velocity", "boost_press", "boost", "jetpack_tap", "jetpack_start", "near", "fight_start", "fight_end");
+			"melee_click", "opening_end",
+			"health", "hotbar", "sprint", "velocity", "boost_press", "boost", "jetpack_tap", "jetpack_start", "near", "fight_start", "fight_end", "sight", "reveal");
 
 	/** One condition on one field. */
 	static final class Cond {
@@ -134,7 +138,7 @@ public final class Probes {
 		final double sample;
 		/** bucket: the range edges, rising. */
 		final double[] edges;
-		/** What the config says it is for, shown under Mods > Misc > Extra tracking. */
+		/** What the config says it is for. */
 		public final String about;
 
 		private Rule(String id, String op, String event, String field, String end, Map<String, Cond> where, Map<String, Cond> endWhere,
@@ -404,12 +408,13 @@ public final class Probes {
 		if (me == null || client.level == null) return;
 		Entity target = client.level.getEntity(targetId), cause = client.level.getEntity(causeId);
 		boolean toMe = targetId == me.getId();
-		emit("damage", "to_me", toMe, "by_me", causeId == me.getId(), "type", type, "direct", directId == causeId,
+		Player other = toMe ? (cause instanceof Player p ? p : null) : (causeId == me.getId() && target instanceof Player p ? p : null);
+		emit("damage", ProbeWatch.withPings(other, "to_me", toMe, "by_me", causeId == me.getId(), "type", type, "direct", directId == causeId,
 				"dist", target != null && cause != null ? round(target.distanceTo(cause)) : null,
 				"cause_player", cause instanceof Player, "target_player", target instanceof Player,
 				"item", cause instanceof Player p ? itemId(p.getMainHandItem()) : null,
 				"move", toMe ? com.example.gtmaddons.MoveStates.stateName(client) : null,
-				"target_hp", target instanceof net.minecraft.world.entity.LivingEntity living ? round(living.getHealth()) : null);
+				"target_hp", target instanceof net.minecraft.world.entity.LivingEntity living ? round(living.getHealth()) : null));
 	}
 
 	public static void onText(String event, String text) {
@@ -462,11 +467,6 @@ public final class Probes {
 			if (p != q) return p < q ? -1 : 1;
 		}
 		return 0;
-	}
-
-	/** The rules running now, for the Extra tracking page. */
-	public static List<Rule> activeRules() {
-		return Remote.config().rules();
 	}
 
 }

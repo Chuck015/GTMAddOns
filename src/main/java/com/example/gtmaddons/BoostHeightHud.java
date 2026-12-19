@@ -10,14 +10,20 @@ import net.minecraft.network.chat.Component;
  * for a wingsuit boost (shift) - under the crosshair, unless moved in
  * Settings > Move HUD.
  *
- * GTM only boosts below Y 200 (your feet, as on F3). Found with dev mode on
+ * GTM only boosts below Y 250 (your feet, as on F3; raised from 200 in
+ * December 2026, reported 2026-12-19). The old limit was found with dev mode on
  * 2026-09-27: boosts up to Y 199.9, none from Y 200.5 up. Height above the
  * ground doesn't matter.
  */
 public final class BoostHeightHud {
 
 	/** Boosting needs your Y below this. */
-	public static final double BOOST_MAX_Y = 200.0;
+	private static final double BOOST_MAX_Y = 250.0;
+
+	/** The height boosting stops at; the remote config's value "boost_max_y" replaces it if GTM moves it again. */
+	public static double boostMaxY() {
+		return com.example.gtmaddons.probe.Remote.num("boost_max_y", BOOST_MAX_Y);
+	}
 
 	private static Settings settings;
 	/** When you were last gliding. */
@@ -46,10 +52,10 @@ public final class BoostHeightHud {
 		if (player == null || !shown(player)) return null;
 
 		double height = player.getY();
-		boolean canBoost = height < BOOST_MAX_Y;
-		// Whole blocks like F3's block position: Y 199.9 shows as 199, 200.5 as 200.
+		boolean canBoost = height < boostMaxY();
+		// Whole blocks like F3's block position: Y 249.9 shows as 249, 250.5 as 250.
 		String label = String.format("%s · Y %d (limit %d)", canBoost ? "✔ Low enough to boost" : "✘ Too high to boost",
-				(int) Math.floor(height), (int) BOOST_MAX_Y);
+				(int) Math.floor(height), (int) boostMaxY());
 
 		return Component.literal(label).withStyle(canBoost ? ChatFormatting.GREEN : ChatFormatting.RED);
 	}

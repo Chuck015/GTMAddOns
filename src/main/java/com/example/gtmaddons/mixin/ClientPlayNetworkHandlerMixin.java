@@ -62,7 +62,7 @@ public abstract class ClientPlayNetworkHandlerMixin {
 		com.example.gtmaddons.probe.Probes.onDamage(packet.entityId(), packet.sourceCauseId(), packet.sourceDirectId(),
 				packet.sourceType().unwrapKey().map(key -> key.identifier().toString()).orElse("?"));
 		NetFightEnd.INSTANCE.onDamage(client.level != null ? client.level.getEntity(packet.entityId()) : null, packet.sourceCauseId());
-		HitSounds.INSTANCE.onDamage(client.level != null ? client.level.getEntity(packet.entityId()) : null, packet.sourceCauseId());
+		HitSounds.INSTANCE.onDamage(client.level != null ? client.level.getEntity(packet.entityId()) : null, packet.sourceCauseId(), packet.sourceDirectId());
 		ShotTracker.INSTANCE.onDamage(client.level != null ? client.level.getEntity(packet.entityId()) : null,
 				packet.sourceCauseId());
 		if (DevLogger.INSTANCE.isEnabled()) {
@@ -150,6 +150,13 @@ public abstract class ClientPlayNetworkHandlerMixin {
 		if (DevLogger.INSTANCE.isEnabled()) DevLogger.INSTANCE.onCooldown(packet.cooldownGroup().toString(), packet.duration());
 	}
 
+	@Inject(method = "handleBossUpdate", at = @At("HEAD"), require = 0)
+	private void gtmaddons$onBossBar(net.minecraft.network.protocol.game.ClientboundBossEventPacket packet, CallbackInfo ci) {
+		if (!gtmaddons$onGameThread()) return;
+		if (DevLogger.INSTANCE.isEnabled()) DevLogger.INSTANCE.onBossBar(packet);
+		com.example.gtmaddons.gun.VehicleSignals.INSTANCE.onBossBar(packet);
+	}
+
 	@Inject(method = "setTitleText", at = @At("HEAD"))
 	private void gtmaddons$onTitle(ClientboundSetTitleTextPacket packet, CallbackInfo ci) {
 		if (!gtmaddons$onGameThread()) return;
@@ -158,6 +165,7 @@ public abstract class ClientPlayNetworkHandlerMixin {
 		CombatTracker.INSTANCE.onTitle(packet.text());
 		if (com.example.gtmaddons.probe.Probes.wants("title")) com.example.gtmaddons.probe.Probes.onText("title", packet.text().getString());
 		if (DevLogger.INSTANCE.isEnabled()) DevLogger.INSTANCE.onTitle("TITLE", packet.text());
+		com.example.gtmaddons.gun.VehicleSignals.INSTANCE.onText("TITLE", packet.text());
 	}
 
 	@Inject(method = "setSubtitleText", at = @At("HEAD"))
@@ -168,5 +176,6 @@ public abstract class ClientPlayNetworkHandlerMixin {
 		FightTracker.INSTANCE.onSubtitle(packet.text());
 		if (com.example.gtmaddons.probe.Probes.wants("subtitle")) com.example.gtmaddons.probe.Probes.onText("subtitle", packet.text().getString());
 		if (DevLogger.INSTANCE.isEnabled()) DevLogger.INSTANCE.onTitle("SUBTITLE", packet.text());
+		com.example.gtmaddons.gun.VehicleSignals.INSTANCE.onText("SUBTITLE", packet.text());
 	}
 }

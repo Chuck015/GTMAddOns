@@ -6,7 +6,16 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Probe events that no other part of the mod watches, found by looking at your own player each frame (and at two packets). Each one is
@@ -21,6 +30,13 @@ import net.minecraft.world.phys.Vec3;
  *   jetpack_start   ok, gap_ms, peak_up             750 ms later: did it fly (as our dev log's Jetpack starts filter)
  *   near            dist, dy, players               once a second: nearest other player (blocks, their height minus yours), players within 32
  *   fight_start / fight_end   cat / outcome, hp, ping, fps
+ *   sight           hidden, visible, hid_deg, vis_deg, hid_dist   every 50 ms with another player within SIGHT_RANGE: how many are hidden
+ *                   (no line of sight from your eyes to their head or body through blocks, or invisible) and visible, and the angle from
+ *                   your crosshair to the nearest-to-crosshair one of each (none if there is none) - for an ESP check: how often you
+ *                   aim at players you can't see, next to how often you aim at players you can
+ *   reveal          deg, hidden_ms, dist            a player who was hidden for REVEAL_MIN_NANOS+ comes into sight: where your crosshair
+ *                   was (degrees from them) at that moment - pre-aiming a corner they are about to come round
+ * melee_hit, melee_hit_me and damage between two players also get ping, their_ping, ping_diff and fps (withPings).
  */
 public final class ProbeWatch {
 
@@ -39,6 +55,13 @@ public final class ProbeWatch {
 	private static boolean jetpackOnGround, jetpackFlew;
 	private static double jetpackPeakUp;
 	private static long lastPickupNanos = -1L, nextNearNanos = 0L;
+
+	private static final long SIGHT_EVERY_NANOS = 50_000_000L, REVEAL_MIN_NANOS = 500_000_000L;
+	private static final double SIGHT_RANGE = 64.0;
+	private static final int SIGHT_MAX_PLAYERS = 8;
+	private static long nextSightNanos = 0L;
+	/** Players hidden right now, by entity id, with when they went out of sight (for reveal). */
+	private static final Map<Integer, Long> hiddenSince = new HashMap<>();
 
 	private ProbeWatch() {}
 
@@ -84,6 +107,60 @@ public final class ProbeWatch {
 			nextNearNanos = now + NEAR_EVERY_NANOS;
 			nearPlayers(client, me);
 		}
+
+		if (Probes.wants("sight") || Probes.wants("reveal")) {
+			if (now >= nextSightNanos) {
+				nextSightNanos = now + SIGHT_EVERY_NANOS;
+				sight(client, me, now);
+			}
+		} else hiddenSince.clear();
+	}
+
+	/** One ESP sample: every other player within SIGHT_RANGE (nearest SIGHT_MAX_PLAYERS), hidden or not and how far off your crosshair. */
+	private static void sight(Minecraft client, LocalPlayer me, long now) {
+		if (client.level == null) return;
+		Vec3 eye = me.getEyePosition(), look = me.getViewVector(1.0f);
+		List<Player> near = new ArrayList<>();
+		for (Player other : client.level.players()) {
+			if (other == me || other.isSpectator() || !other.isAlive()) continue;
+			if (other.getBoundingBox().getCenter().distanceTo(eye) <= SIGHT_RANGE) near.add(other);
+		}
+		near.sort((a, b) -> Double.compare(a.distanceToSqr(me), b.distanceToSqr(me)));
+		if (near.size() > SIGHT_MAX_PLAYERS) near = near.subList(0, SIGHT_MAX_PLAYERS);
+		int hidden = 0, visible = 0;
+		double hidDeg = Double.MAX_VALUE, visDeg = Double.MAX_VALUE, hidDist = Double.MAX_VALUE;
+		Set<Integer> seen = new HashSet<>();
+		for (Player other : near) {
+			Vec3 body = other.getBoundingBox().getCenter(), head = other.getEyePosition();
+			boolean inSight = !other.isInvisible() && (clear(client, me, eye, head) || clear(client, me, eye, body));
+			Vec3 to = body.subtract(eye);
+			double dist = to.length();
+			double deg = dist < 1e-6 ? 0.0 : Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, look.dot(to) / dist))));
+			int id = other.getId();
+			seen.add(id);
+			if (inSight) {
+				visible++;
+				visDeg = Math.min(visDeg, deg);
+				Long since = hiddenSince.remove(id);
+				if (since != null && now - since >= REVEAL_MIN_NANOS) {
+					Probes.emit("reveal", "deg", Probes.round(deg), "hidden_ms", (now - since) / 1_000_000L, "dist", Probes.round(dist));
+				}
+			} else {
+				hidden++;
+				hidDeg = Math.min(hidDeg, deg);
+				hidDist = Math.min(hidDist, dist);
+				hiddenSince.putIfAbsent(id, now);
+			}
+		}
+		hiddenSince.keySet().retainAll(seen);
+		if (hidden + visible == 0) return;
+		Probes.emit("sight", "hidden", hidden, "visible", visible, "hid_deg", hidden > 0 ? Probes.round(hidDeg) : null,
+				"vis_deg", visible > 0 ? Probes.round(visDeg) : null, "hid_dist", hidden > 0 ? Probes.round(hidDist) : null);
+	}
+
+	/** Whether nothing solid is between two points (blocks only; other players don't block sight). */
+	private static boolean clear(Minecraft client, LocalPlayer me, Vec3 from, Vec3 to) {
+		return client.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, me)).getType() == HitResult.Type.MISS;
 	}
 
 	private static void watchJetpack(Minecraft client, LocalPlayer me, long now) {
@@ -153,9 +230,30 @@ public final class ProbeWatch {
 	}
 
 	public static int ping(Minecraft client) {
-		if (client.player == null || client.getConnection() == null) return -1;
-		PlayerInfo entry = client.getConnection().getPlayerInfo(client.player.getUUID());
+		return client.player != null ? ping(client, client.player) : -1;
+	}
+
+	/** A player's ping as the tab list shows it (-1 if unknown). */
+	public static int ping(Minecraft client, Player player) {
+		if (player == null || client.getConnection() == null) return -1;
+		PlayerInfo entry = client.getConnection().getPlayerInfo(player.getUUID());
 		return entry != null ? entry.getLatency() : -1;
+	}
+
+	/**
+	 * Ping and frame-rate fields for an event between you and another player: ping, their_ping, ping_diff (yours minus theirs; left
+	 * out unless both are known) and fps. Appended to the event's own name, value pairs.
+	 */
+	public static Object[] withPings(Player other, Object... kv) {
+		Minecraft client = Minecraft.getInstance();
+		int mine = ping(client), theirs = ping(client, other);
+		Object[] out = java.util.Arrays.copyOf(kv, kv.length + 8);
+		int i = kv.length;
+		out[i++] = "ping"; out[i++] = mine >= 0 ? mine : null;
+		out[i++] = "their_ping"; out[i++] = theirs >= 0 ? theirs : null;
+		out[i++] = "ping_diff"; out[i++] = mine >= 0 && theirs >= 0 ? mine - theirs : null;
+		out[i++] = "fps"; out[i] = client.getFps();
+		return out;
 	}
 
 	/** A fight starts or ends: health, ping and frame rate at that moment. */

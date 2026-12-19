@@ -24,6 +24,10 @@ public class ThemedButton extends ModButton {
 	static final int ON_PILL = 0xFF2E7D46;
 	static final int OFF_PILL = 0xFF3A3D48;
 
+	/** A locked row: dark red, can't be clicked, its tooltip says why (see lock). */
+	private static final int LOCKED = 0xFF2A1719, LOCKED_BORDER = 0xFF5C2B30, LOCKED_TEXT = 0xFFB98085;
+
+	private boolean locked = false;
 	private final int buttonAccent;
 	private final String subtitle;
 
@@ -31,6 +35,13 @@ public class ThemedButton extends ModButton {
 		super(x, y, width, height, message, onPress, narration);
 		this.buttonAccent = accent;
 		this.subtitle = subtitle;
+	}
+
+	/** Makes this a locked row; returns it. */
+	public static net.minecraft.client.gui.components.Button lock(net.minecraft.client.gui.components.Button button) {
+		button.active = false;
+		if (button instanceof ThemedButton themed) themed.locked = true;
+		return button;
 	}
 
 	public static Builder create(Component message, OnPress onPress) {
@@ -41,6 +52,12 @@ public class ThemedButton extends ModButton {
 	protected void draw(Gfx context, int mouseX, int mouseY, float deltaTicks) {
 		Font font = Minecraft.getInstance().font;
 		int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+		if (locked) {
+			context.fill(x, y, x + w, y + h, LOCKED_BORDER);
+			context.fill(x + 1, y + 1, x + w - 1, y + h - 1, LOCKED);
+			context.text(font, Ui.fit(font, getMessage().getString(), w - 12), x + 6, y + (h - 8) / 2, LOCKED_TEXT);
+			return;
+		}
 		boolean lit = active && isHoveredOrFocused();
 		frame(context, x, y, w, h, active, lit, buttonAccent);
 		int textColor = active ? Ui.TEXT : Ui.MUTED;

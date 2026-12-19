@@ -18,14 +18,16 @@ and it never changes gameplay.
 - **Gun tracking** - shots, hits, headshots and kills per gun, and how fast
   movement guns launch you.
 - **Melee combos** - combos you broke, combos of yours that got broken, first
-  hits, plus live "Combo'd" / "Hit again" timers.
+  hits. (The live "Combo'd" / "Hit again" timers are switched off for now.)
 - **Ratings** - Aim, Movement (or Melee) and Overall, 0-100, for each kind of
   PvP: Ground, Wing, JP and Air.
 - **Stats screens** - a leaderboard of ratings per PvP, your own stats page, a
   fight log, and filters (any number of fights from 1 to 100, and only certain
   opponents).
 - **HUD helpers** - swap timer, wing boost angle and height, a cleaner `/near`,
-  all movable, plus gun sound volumes and a hit sound.
+  all movable, plus gun sound volumes, hit sounds, gun tracer sizes and
+  colors, and player outlines (only players you can see; not available on
+  Lunar Client yet).
 
 Everything is reached from one menu: type `/gao` (or `/gtmaddons`).
 
@@ -81,20 +83,32 @@ server, tied to your Minecraft username and UUID:
 - totals per gun name: shots fired, hits, headshots and kills, plus for
   movement guns your average and best speed right after a shot
 - melee combo totals
+- how you moved, aimed and clicked during the fight, as totals: movement
+  keys, mouse turning, how close your crosshair was to your melee target,
+  clicks per second, the time between clicks and how long each is held,
+  and whether clicks came from the mouse or a held keyboard key
+- numbers that tell a person's input from a program's: how far your melee
+  targets were when you swung, attacks without a click or with the
+  crosshair off the target, and turning your mouse didn't make
+- how you aimed guns, as totals: how close your crosshair was to players in
+  view and at each shot, how far you turned before shooting and how long
+  you took to pull the trigger
+- the gear seen on your opponent and the kind of PvP they were in
 - extra tracking: numbers per fight from tracking rules the stats server
   sends (for example how long after a melee hit your cooldown clears).
   The rules are data, not code, and only produce counts and times from
-  game events the mod already sees; message text is never sent. You can
-  see the active rules and switch them off under Mods > Misc > Extra
-  tracking
+  game events the mod already sees; message text is never sent. This is
+  always on. It includes your ping, and how often your crosshair was on
+  players hidden behind blocks compared with players in view (counts
+  only, not who they were)
 
-The server keeps each player's **last 100 fights**; older ones are
-deleted as new ones come in. The menus show stats over the last 25, 50 or
-100 of them.
+The server keeps each player's **last 500 fights of each kind of PvP**;
+older ones are deleted as new ones come in. The menus show stats over the
+last 25, 50, 100, 250 or 500 of them.
 
 Nothing else is sent: no chat, no server address, no coordinates, and
-no other players apart from the name of who you killed or who killed
-you. To prove your identity, the mod signs a one-time code with
+nothing about other players apart from the name and gear of who you
+killed or who killed you. To prove your identity, the mod signs a one-time code with
 the key Mojang gives your account for secure chat. Your login and
 access token are never sent anywhere.
 
@@ -208,11 +222,12 @@ Everything is done from the menu. Type `/gao` (or `/GTMAddOns`,
 - **Settings:** swap timer (corner text and a timer where the action bar
   sits), **Move HUD** (drag any on-screen display to where you want it;
   right-click one to put it back, or Reset all), swap debug
-  (full breakdown in chat after each swap), better combo timers, boost
+  (full breakdown in chat after each swap), better combo timers
+  (switched off for now, see Melee combos), boost
   angle (while gliding, your look angle under the crosshair: green when
   shift will boost, which needs more than 10° up, red when it won't),
   boost height (while gliding, your Y under the crosshair: green below
-  Y 200, where boosting works, red at 200 or above),
+  Y 250, where boosting works, red at 250 or above),
   **Better near** (GTM's `/near` reply as one compact message, closest
   player first, so you can read it without opening chat: just each
   player's name, bold in their rank's color (Supreme red, Sponsor purple,
@@ -308,6 +323,9 @@ hit on them until their weapon's cooldown (the white sweep over the hotbar
 item) runs out: 0.5s for most weapons, shorter for some, like chanclas.
 GTM shows `⚔ Combo'd - 0.6s` and `Target recovering - 0.1s`, but only
 when you swing, so the numbers never count down.
+
+**Better combo timers are switched off for now:** GTM changed its combo
+times, and the timers come back once they match. This is how they work:
 
 With **Better combo timers** on, the mod hides those messages and shows
 live countdowns above the crosshair the moment a hit lands:
